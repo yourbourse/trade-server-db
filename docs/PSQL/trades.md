@@ -29,7 +29,9 @@ PostgreSQL · written by the trade server · [Schema Reference](../SCHEMA_REFERE
 
 The table holds two kinds of record, told apart by [`trade_type`](#trade_type):
 
-- **Trading records** — `0` Buy and `1` Sell, actual market executions. Every column is populated.
+- **Trading records** — `0` Buy and `1` Sell, actual market executions. Every column is populated, except
+  [`closed_volume` and `closed_position_id`](#closing-and-reversing) on rows written before the trade server
+  exported them.
 - **Non-trading records** — `2` Balance to `13` Interest and `16` Dividend to `21` CreditBonus: deposits,
   withdrawals, credit, fees, commissions, adjustments, interest, dividends, tax. Most trading columns do not apply
   and hold a default, `0` or `NaN`; the meaningful data is in the two `notional_value_*` amounts and in `comment`.
@@ -43,7 +45,7 @@ The unique index on `(sender_id, trade_id)` keeps a record from being stored twi
 
 ## Final SQL
 
-The table as it stands once both incremental scripts under [Scripts](#scripts) have run, with the default names
+The table as it stands once the three incremental scripts under [Scripts](#scripts) have run, with the default names
 substituted. On an empty database it creates the same table, indexes and constraints the migrator does. A deployment
 that renamed the table renames every index with it — each index name carries the table name.
 
@@ -87,7 +89,9 @@ CREATE TABLE trades
     account_currency_decimal_places     SMALLINT                 NOT NULL,
     comment                             VARCHAR(64)              NOT NULL DEFAULT '',
     agent_commission                    NUMERIC                  NOT NULL,
-    notional_value_in_usd               NUMERIC                  NOT NULL
+    notional_value_in_usd               NUMERIC                  NOT NULL,
+    closed_volume                       NUMERIC                  NULL,
+    closed_position_id                  BIGINT                   NULL
 );
 
 -- guards against storing a record twice
@@ -108,7 +112,7 @@ CREATE INDEX idx_transfers_account_time_trades ON trades (trading_account_id, ti
 
 ## Columns
 
-Every column is `NOT NULL`. Amounts, prices and rates are unconstrained `NUMERIC`, so a value is stored exactly as
+Every column is `NOT NULL` except [`closed_volume` and `closed_position_id`](#closing-and-reversing). Amounts, prices and rates are unconstrained `NUMERIC`, so a value is stored exactly as
 the trade server sent it — and a value that does not apply may be stored as `NaN`, see
 [NaN, not NULL](#nan-not-null).
 
@@ -150,12 +154,12 @@ exposes exactly those.
 | `executed_price` | `NUMERIC` | Price the trade executed at |
 | `volume` | `NUMERIC` | Volume, in lots |
 | `order_id` | `BIGINT` | The order that generated the trade |
-| `position_id` | `BIGINT` | The position the trade belongs to. On a reversal (`entry_type` `2` InOut) the position it opened — there is no column for the position it closed |
+| `position_id` | `BIGINT` | The position the trade belongs to. On a reversal (`entry_type` `2` InOut) the position it opened — the one it closed is `closed_position_id` |
 | `profit` | `NUMERIC` | Realised profit or loss, in account currency, on a trade that closes a position (`Out`, `InOut`). `0` on an opening trade |
 | `commission` | `NUMERIC` | Commission charged on the trade, in account currency |
 | `swaps` | `NUMERIC` | Swap — overnight financing — in account currency, on a trade that closes a position |
 | `fee` | `NUMERIC` | Fee charged on the trade, in account currency |
-| `position_price` | `NUMERIC` | Average open price of the position the trade acted on — the price `profit` is measured from. On a reversal, that of the position it closed, whose volume has no column; on a trade that adds to a position, the average the fill produced |
+| `position_price` | `NUMERIC` | Average open price of the position the trade acted on — the price `profit` is measured from. On a reversal, that of the position it closed, whose volume is `closed_volume`; on a trade that adds to a position, the average the fill produced |
 | `profit_conversion_rate` | `NUMERIC` | Rate converting `profit` into the account currency |
 | `contract_size` | `NUMERIC` | The instrument's contract size at execution, for example `100000` for a standard FX lot |
 | `tick_value` | `NUMERIC` | Value of one tick of movement, in account currency, at execution |
@@ -168,16 +172,30 @@ exposes exactly those.
 | `price_decimal_places` | `SMALLINT` | Decimal places of the instrument's price |
 | `agent_commission` | `NUMERIC` | Commission paid to the introducing broker or agent |
 | `notional_value_in_usd` | `NUMERIC` | The notional value converted to USD |
+| <a id="closed_volume"></a>`closed_volume` | `NUMERIC`, **nullable** | The volume the trade closed, in lots like `volume` — the volume `profit` was realised on. On a close (`Out`) the trade's own volume, on a reversal (`InOut`) the closed position's rather than the full fill, `0` on an opening trade (`In`) and on a non-trading record. `NULL` on a row the trade server did not export it for — every row written before the column existed, which is not backfilled, and every row from a trade server version that does not know it. `NULL` is not `0`: it says nothing about what the trade closed. See [Closing and reversing](#closing-and-reversing) |
+| `closed_position_id` | `BIGINT`, **nullable** | The position the trade closed, in full or in part — the position `closed_volume`, `profit` and `swaps` belong to. On a close (`Out`) the same as `position_id`; on a reversal (`InOut`) the closed position, while `position_id` is the new one; `0` on an opening trade (`In`) and on a non-trading record. Non-zero exactly when `closed_volume` is above `0`. `NULL` on the same rows as `closed_volume`. See [Closing and reversing](#closing-and-reversing) |
 
-The Admin REST API's `Trade` carries four things this table has no column for, so they cannot be read from the
-export:
+### Closing and reversing
 
-| API field | What it is |
-|-----------|------------|
-| `rpi` | The position a reversal closed. `position_id` is the one it opened |
-| `cq` | The volume the trade closed — the volume `profit` was realised on: the trade's own volume on a close, the closed position's on a reversal, `0` on an opening trade |
-| `mpb`, `mpa` | The market bid and ask, **with** the group markup, when the order was triggered or placed. `market_bid` and `market_ask` are the market prices at execution |
-| `sp`, `lp` | The stop and limit price of the order that produced the trade |
+"Opening" includes adding to an existing position, "closing" includes a partial close:
+
+| Column | Opening, adding (`In`) | Closing, reducing (`Out`) | Reversal (`InOut`) |
+|--------|------------------------|---------------------------|--------------------|
+| `volume` | The fill | The fill | The full fill: the closed part plus the new position |
+| `closed_volume` | `0` | Equal to `volume` | The closed position's volume, less than `volume` |
+| `position_id` | The position opened or added to | The position closed or reduced | The new position |
+| `closed_position_id` | `0` | The same as `position_id` | The closed position |
+
+- After a reversal the new position's volume is `volume - closed_volume`.
+- `closed_volume`, `profit` and `swaps` always belong to the position `closed_position_id`, and so does
+  `position_price` on every trade that closed something. On an opening trade, where `closed_position_id` is `0`,
+  `position_price` is the average open price of `position_id` after the fill.
+- `closed_position_id` is non-zero exactly when `closed_volume` is above `0`.
+- On a non-trading record both columns hold `0`.
+- A trade server that exports the two columns never writes `NULL` into either. `NULL` marks a row written without
+  them — before the column existed, or by a trade server version that does not export them — and says nothing about
+  the trade. A filter on the columns silently drops those rows, `WHERE closed_position_id <> 0` included: on rows
+  that old, find the closing trades by `entry_type` `1` Out or `2` InOut.
 
 ---
 
@@ -253,7 +271,7 @@ A non-trading record always carries `1` Admin or `11` AgentCommission.
 ## NaN, not NULL
 
 A `NUMERIC` column that does not apply to a record — the trading columns of a non-trading record, typically — may
-hold the PostgreSQL numeric value `NaN` rather than `NULL`. Every column is `NOT NULL`, so `IS NULL` never finds it:
+hold the PostgreSQL numeric value `NaN` rather than `NULL`. Every column but `closed_volume` and `closed_position_id` is `NOT NULL`, so `IS NULL` never finds it:
 
 ```sql
 SELECT count(*) FROM trades WHERE profit IS NULL;   -- always 0
@@ -263,6 +281,11 @@ SELECT count(*) FROM trades WHERE profit = 'NaN';   -- the records without a pro
 `NaN` is contagious in aggregates: one of them makes `sum()`, `avg()` and `max()` over the column `NaN`. Aggregate a
 trading column through [`trades_history`](trades_history.md) — a Buy or Sell has every column populated — or
 exclude `'NaN'` explicitly.
+
+`closed_volume` and `closed_position_id` are the exception the other way round: they are never `NaN`, and `NULL`
+there means the value was not exported, not that it does not apply. `sum(closed_volume)` skips those rows, so over a period that reaches back before
+the column was exported it is the volume closed by the exported rows only — check `count(*) FILTER (WHERE
+closed_volume IS NULL)` before trusting it.
 
 The snapshot tables are different: there the exporter writes `NULL` for a value that is not set — see
 [`daily_statements_order_snapshots`](daily_statements_order_snapshots.md#columns).
@@ -331,11 +354,11 @@ ORDER BY time_created DESC;
 |--------|-------|-------------|
 | [`psql/20260101_01_create_trades.sql`](../../psql/20260101_01_create_trades.sql) | incremental | The table, `idx_sender_trade_trades`, `idx_time_created_trades` |
 | [`psql/20260828_01_add_reporting_indexes.sql`](../../psql/20260828_01_add_reporting_indexes.sql) | incremental | `idx_account_time_trades`, `idx_transfers_account_time_trades` |
+| [`psql/20261209_01_add_trades_closed_volume_and_closed_position_id.sql`](../../psql/20261209_01_add_trades_closed_volume_and_closed_position_id.sql) | incremental | `closed_volume`, `closed_position_id` |
 | [`psql/views/trades_history.sql`](../../psql/views/trades_history.sql), [`psql/views/cash_transfers.sql`](../../psql/views/cash_transfers.sql) | views | The two views over the table |
 | [`psql/users/exporter.sql`](../../psql/users/exporter.sql), [`psql/users/ro.sql`](../../psql/users/ro.sql) | users | The grants |
 
-Column descriptions and enum values follow the *Export Setup* guide's Trades section and the Admin REST API's
-`Trade` and `Transfer`.
+Column descriptions and enum values follow the *Export Setup* guide's Trades section.
 
 ---
 

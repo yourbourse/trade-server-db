@@ -183,8 +183,9 @@ A column is `NOT NULL` unless its page says otherwise, and the exporter writes a
 `false`, the epoch) for a field that does not apply rather than `NULL`. The exceptions are deliberate and listed on
 their pages: the snapshot columns that can have no value — an unfilled order's fill price, a position without a
 stop loss — on the [order](PSQL/daily_statements_order_snapshots.md#columns) and
-[position](PSQL/daily_statements_position_snapshots.md#columns) snapshots, and `email_service_id` on the
-[group](PSQL/group_events.md#columns) tables. The client tables' two declared amounts are `DOUBLE PRECISION`, the
+[position](PSQL/daily_statements_position_snapshots.md#columns) snapshots, `email_service_id` on the
+[group](PSQL/group_events.md#columns) tables, and [`closed_volume` and `closed_position_id`](PSQL/trades.md#closed_volume) on
+`trades`, `NULL` on the rows written before the trade server exported them. The client tables' two declared amounts are `DOUBLE PRECISION`, the
 one place an amount is not `NUMERIC` — see [client_events](PSQL/client_events.md#columns).
 
 > **Warning:** **`NaN` is not `NULL`.** In [`trades`](PSQL/trades.md#nan-not-null) a `NUMERIC` field that does not
