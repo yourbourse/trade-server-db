@@ -51,7 +51,7 @@ FROM trades t
 > retention.
 
 Join on the id, not on `symbol_name`. There is deliberately **no unique key** on `(sender_id, symbol_name)`: between
-a resync's start and end markers, a symbol deleted while the sender was down and a new one created under its name
+a resync's `2` and `3`, a symbol deleted while the sender was down and a new one created under its name
 both hold a row, and a unique index would turn the re-announcement of the new one into a constraint violation that
 stalls the export.
 
@@ -223,16 +223,13 @@ the same meanings, minus the log's own envelope (`id`, `time_inserted`, `event_t
 | Column | Type | Notes |
 |--------|------|-------|
 | `sender_id`, `symbol_id` | `BIGINT` | `PRIMARY KEY (sender_id, symbol_id)` |
-| `source_event_row_id` | `BIGINT` | The `symbol_events.id` this state came from. Traceability, and what a resync's end marker compares against |
+| `source_event_row_id` | `BIGINT` | The `symbol_events.id` this state came from. Traceability, and what a resync's `3` compares against |
 | `time_applied` | `TIMESTAMP WITH TIME ZONE` | When the projection last wrote the row |
 
-Every column is `NOT NULL`, and none but `time_applied` has a default. Every column is described on
-[`symbol_events`](symbol_events.md#columns), and the enum members — with the margin and profit formulas — under its
-[Values](symbol_events.md#values).
+Every column is `NOT NULL`, and none but `time_applied` has a default.
 
-There is deliberately **no foreign key** on `source_event_row_id`, for the same reason as on
-[`trading_accounts`](trading_accounts.md#columns): an event ages out of the retention window long before the symbol
-does.
+There is deliberately **no foreign key** on `source_event_row_id`: an event ages out of the retention window long
+before the symbol does, and a foreign key would make that purge either fail or cascade into here.
 
 No indexes beyond the primary key. The table is bounded at the live symbol count — hundreds, low thousands at most —
 so a filter the primary key cannot serve, by `symbol_name` or `symbol_path` say, is a scan of a small table.
@@ -251,20 +248,20 @@ CREATE TRIGGER trg_project_symbols
 EXECUTE FUNCTION project_symbols();
 ```
 
-It behaves exactly as [the trading account projection](trading_accounts.md#projection) does, against the symbol
-tables:
+What it does for each [`event_type`](symbol_events.md#event-types) of the inserted row:
 
 | `event_type` | What the trigger does |
 |--------------|-----------------------|
-| `0` symbol state | Upserts the symbol's row, stamped with the event's `id`. Last write wins, with no version guard |
-| `1` deletion | Deletes the symbol's row |
-| `2` resync started | **Nothing.** The row's own `id` is the watermark the end marker reads back out of the log |
-| `3` resync finished | Deletes that sender's rows stamped older than the newest `2` before it |
+| `0` | Upserts the symbol's row, stamped with the event's `id`. Last write wins, with no version guard |
+| `1` | Deletes the symbol's row |
+| `2` | **Nothing.** The row's own `id` is the watermark the `3` reads back out of the log |
+| `3` | Deletes that sender's rows stamped older than the newest `2` before it |
 | anything else | Nothing — stored in the log, not projected, and no batch fails |
 
-The script is re-runnable and ends with the same reconcile pass, which also applies a resync sweep the trigger missed
-because it was absent when the end marker arrived — see
-[Event logs and their projections](../SCHEMA_REFERENCE.md#event-logs-and-their-projections).
+The script is re-runnable and ends with a reconcile pass that replays the newest retained event per symbol, so
+`--force` repairs a dropped trigger and corrects rows an earlier, buggy version of the projection wrote. The pass also
+re-applies a resync sweep the trigger missed because it was absent when the `3` arrived. It cannot recover what the
+retention window has dropped; only a new resync in the log replaces it.
 
 > **Note:** The projection names over a hundred columns in four places — the `INSERT` and the `ON CONFLICT` `SET` in
 > the function, then both again in the reconcile. The guard is a test: *Invariant Should copy every field unchanged
@@ -275,9 +272,22 @@ because it was absent when the end marker arrived — see
 
 ## symbols_resync
 
-The same answer as [`trading_accounts_resync`](trading_accounts.md#trading_accounts_resync), for the symbol export,
-aggregated from the resync markers in [`symbol_events`](symbol_events.md#event-types) — the same columns with the
-same meanings. It is a separate view because the two logs are separate: a sender can be mid-resync on
+Whether each sender's picture of the live symbol set is settled or still converging, aggregated from the rows of
+[`symbol_events`](symbol_events.md#event-types) with `event_type` `2` and `3`. There is no table behind it, so the
+answer cannot disagree with the log. A sender that has never resynced has no row.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `sender_id` | `BIGINT` | One row per sender that has ever resynced |
+| `resync_started_event_row_id` | `BIGINT` | The `symbol_events.id` of the newest `2` — the watermark the `3` compares `source_event_row_id` against |
+| `time_resync_started` | `TIMESTAMP WITH TIME ZONE` | When the newest resync started |
+| `time_resync_finished` | `TIMESTAMP WITH TIME ZONE` | When a resync last finished. While one is in progress this belongs to the *previous* resync — read it together with `resync_in_progress` |
+| `resync_in_progress` | `BOOLEAN` | A `2` with no `3` after it |
+
+Between a `2` and its `3`, `symbols` is a mixture: symbols the resync has re-announced are current, the rest still
+carry their pre-resync state, and symbols deleted while the sender was down survive until the `3` sweeps them.
+
+The view is separate from `trading_accounts_resync` because the two logs are separate: a sender can be mid-resync on
 symbols while its trading account picture is settled, and vice versa.
 
 | | |

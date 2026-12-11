@@ -20,14 +20,12 @@ ClickHouse · view · [Schema Reference](../SCHEMA_REFERENCE.md)
 | Kind | Plain view over [`account_state_events`](account_state_events.md), `SQL SECURITY INVOKER` |
 | Default name | `account_states_live` — renamed with `--variables account_states_live_view=…` |
 | One row per | Trading account of every sender, as of the latest complete snapshot and the changes after it |
-| Columns | Every column of `account_state_events` except the `MATERIALIZED` `marker_sequence` |
 | Freshness | Always current: the query runs on every read |
 | Grants | `ro`: `SELECT`, which also needs `SELECT` on `account_state_events` · `exporter`: none |
 
-[`account_state_events`](account_state_events.md) is a change stream: every version of every account state until the
-merges collapse them, the `Delete` rows of deleted accounts, and the markers of each snapshot. This view turns it into
-the current state. It reads the table with `FINAL`, keeps the latest version of each account, drops the deleted ones
-and the markers, and hides every account the latest complete snapshot no longer holds.
+This view turns [`account_state_events`](account_state_events.md) into the current state. It reads the table with
+`FINAL`, keeps the latest version of each account, drops the deleted ones and the markers, and hides every account the
+latest complete snapshot no longer holds.
 
 This is **the one definition of the state**. [`account_states`](account_states.md) stores the same rows on a
 schedule by selecting from this view, so a change to the query here reaches it on its next refresh.
@@ -96,11 +94,8 @@ account's latest change.
 
 ## The snapshot protocol
 
-`account_state_events` carries an account as an `Upsert` for each change of its state and a `Delete` when the account
-is deleted, and full snapshots: a `SnapshotStart`, an `Upsert` for every account at the time, and a `SnapshotEnd`. The
-snapshot is what lets the view forget an account whose `Delete` never arrived: an account that is not in the latest
-complete snapshot is hidden. The protocol is the one of [`positions_live`](positions_live.md#the-snapshot-protocol),
-with `trading_account_id` in the role of `position_id`.
+The snapshot is what lets the view forget an account whose `Delete` never arrived: an account that is not in the latest
+complete snapshot is hidden.
 
 For every sender the view computes a **watermark**: the `sequence` of the latest `SnapshotStart` that has a
 `SnapshotEnd` after it. Then:

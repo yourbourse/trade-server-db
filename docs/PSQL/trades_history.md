@@ -19,8 +19,7 @@ PostgreSQL · view · [Schema Reference](../SCHEMA_REFERENCE.md)
 | Engine | PostgreSQL |
 | Kind | View over [`trades`](trades.md) |
 | Default name | `trades_history` — renamed with `--variables trades_history_view=…` |
-| Rows | `trade_type` in `0` Buy, `1` Sell, `14` BuyCancelled, `15` SellCancelled — the last two reserved and not currently generated |
-| Columns | Every column of `trades` except the identity `id` |
+| Rows | [`trade_type`](trades.md#trade_type) `0`, `1`, `14`, `15` |
 | Grants | `ro`: `SELECT` · `exporter`: none |
 
 `trades` carries two kinds of record: a buy or a sell is a real trade, and everything else — balance, credit, fee,
@@ -103,11 +102,7 @@ a PostgreSQL storage detail with no meaning to a reader.
   `trade_type` filter on top.
 - Every column of a Buy or Sell is populated, so the `NaN` that non-trading records carry in their trading columns
   does not reach this view — `sum(profit)` here is safe where on the table it is not. See
-  [NaN, not NULL](trades.md#nan-not-null). The exceptions are `closed_volume` and `closed_position_id`, `NULL` on the
-  rows written before the trade server exported them: `sum(closed_volume)` skips those rows rather than counting
-  them as `0`.
-- The column meanings, `side` included, are on [`trades`](trades.md#columns), and the `trade_type`, `entry_type` and
-  `reason` values under its [Values](trades.md#values).
+  [NaN, not NULL](trades.md#nan-not-null).
 - A view carries its own privileges. `SELECT` on `trades` does not reach through to it, which is why `ro` is granted
   the view by name and `exporter` — which writes rows and does not read reports — is not granted it at all.
 

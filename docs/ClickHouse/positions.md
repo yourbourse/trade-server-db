@@ -20,12 +20,10 @@ ClickHouse · view · [Schema Reference](../SCHEMA_REFERENCE.md)
 | Kind | Refreshable materialized view over [`positions_live`](positions_live.md), into a plain `MergeTree` |
 | Default name | `positions` — renamed with `--variables positions_view=…` |
 | One row per | Open position of every sender, as of the latest complete snapshot and the changes after it |
-| Columns | Those of `positions_live`: every column of `position_events` except `marker_sequence` |
 | Refresh | Every 300 seconds (5 minutes) by default — `--variables positions_refresh_seconds=…` |
 | Grants | `ro`: `SELECT` · `exporter`: none |
 
-[`positions_live`](positions_live.md) computes the current state of the positions from the
-[`position_events`](position_events.md) change stream on every read. This view stores that result: on every refresh it runs
+This view stores the result of [`positions_live`](positions_live.md): on every refresh it runs
 `SELECT * FROM positions_live` and replaces its rows with what comes back. Readers get a plain table and never
 pay for `FINAL` themselves; the price is staleness — the view shows the stream as it stood at the last refresh.
 
@@ -65,9 +63,7 @@ prints the period in the largest whole unit: `REFRESH EVERY 3600 SECOND` reads b
 
 ## Columns
 
-Every column of [`positions_live`](positions_live.md#columns), which are those of
-[`position_events`](position_events.md#columns) except `marker_sequence`, with the same types and meanings and in the same
-order. `event_type` is always `Upsert` and `position_id` is never `0`.
+Every column of [`positions_live`](positions_live.md#columns), with the same types and meanings and in the same order.
 
 ---
 
@@ -108,8 +104,7 @@ and the TTL removes old `Delete` rows — see [position_events → Retention](po
 - The data is as fresh as the last refresh — up to the refresh period, plus the time a refresh takes, behind
   `position_events`. Read [`positions_live`](positions_live.md) when that is too old.
 - Filter on `sender_id`, and pair every id with it — see
-  [Every id is scoped to its sender](../SCHEMA_REFERENCE.md#every-id-is-scoped-to-its-sender). A sender with no
-  complete snapshot yet has no rows.
+  [Every id is scoped to its sender](../SCHEMA_REFERENCE.md#every-id-is-scoped-to-its-sender).
 - With `--cluster`, each node holds its own copy, refreshed from its own replica of `position_events`; two nodes can be a
   refresh apart.
 - `system.view_refreshes` shows the state of the refresh, its last success and the next run. A failing refresh

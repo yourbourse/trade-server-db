@@ -23,24 +23,8 @@ PostgreSQL · view · [Schema Reference](../SCHEMA_REFERENCE.md)
 | Columns | The 22 a cash movement carries, plus `time_inserted` and `is_collateral` |
 | Grants | `ro`: `SELECT` · `exporter`: none |
 
-Everything in `trades` that is not a trade — the non-trading records:
-
-| `trade_type` | | `trade_type` | |
-|---|---|---|---|
-| `2` | Balance — deposit or withdrawal | `12` | MonthlyAgentCommission |
-| `3` | Credit | `13` | Interest |
-| `4` | Fee | `16` | Dividend |
-| `5` | Adjustment | `17` | FrankedDividend |
-| `6` | Bonus | `18` | Tax |
-| `7` | Commission | `19` | StopoutCompensation |
-| `8` | DailyCommission | `20` | StopoutCreditAdjustment |
-| `9` | MonthlyCommission | `21` | CreditBonus |
-| `10` | AgentCommission | | |
-| `11` | DailyAgentCommission | | |
-
-These are the 18 types of the Admin REST API's `Transfer` — the cash or asset transfer `/admin/transfers/query`
-lists and `/admin/transfers/edit` creates. The API declares them in a different order, so the numbers are
-`trade_type`'s, from the *Export Setup* guide.
+Everything in `trades` that is not a trade — the non-trading records; what each `trade_type` means is under
+[`trades` → `trade_type`](trades.md#trade_type).
 
 The filter is the **complement** of [`trades_history`](trades_history.md)'s rather than a list of the transfer
 types, so the two views partition the table: a trade type the trade server gains later shows up here instead of
@@ -101,48 +85,43 @@ WHERE trade_type NOT IN (
 
 ## Columns
 
-| # | Column | Populated | Description | Source in the trade server |
-|---|--------|-----------|-------------|----------------------------|
-| 1 | `sender_id` | always | The trade server instance that wrote the row | — |
-| 2 | `group_name` | always | The account's trading group | `group.GetName()` |
-| 3 | `symbol_name` | always | The currency or asset the amount is in — the account currency, for example `USD`, unless it is a collateral transfer | the transfer currency |
-| 4 | `trade_id` | always | The record's identifier, unique per `sender_id` | next trade id |
-| 5 | `time_created` | always | When the operation was made | request timestamp |
-| 6 | `time_modified` | always | Equals `time_created` | request timestamp |
-| 7 | `trading_account_id` | always | The trading account | request |
-| 8 | `group_id` | always | The trading group | `group.GetId()` |
-| 9 | `trade_type` | always | Which kind of operation — see the table above | the transfer type |
-| 10 | `notional_value_in_original_currency` | always | The amount, in the operation's currency | amount, in the transfer currency |
-| 11 | `notional_value_in_account_currency` | always | The amount, in the account currency | amount, in the account currency |
-| 12 | `entry_type` | always | Direction — see the note below | `kIn` / `kOut`; for collateral, by the sign of the amount |
-| 13 | `reason` | always | `1` Admin, or `11` AgentCommission | `kAdmin` |
-| 14 | `account_currency_decimal_places` | always | Decimal places of the account currency | `group.GetCurrencyDecimalPlaces()` |
-| 15 | `comment` | always | Free text, often the context: `Daily commission (2026-03-06)`, `AgentCommission for trade 12345` | request |
-| 16 | `volume` | collateral only | The amount converted at the symbol's rate | amount converted at the symbol's rate |
-| 17 | `contract_size` | collateral only | The symbol's contract size | `symbol.GetLotSize()` |
-| 18 | `market_bid` | collateral only | Top of the symbol's book | top of book |
-| 19 | `market_ask` | collateral only | Top of the symbol's book | top of book |
-| 20 | `symbol_id` | collateral only | The symbol the transfer was converted through | `symbol.GetId()` |
-| 21 | `side` | collateral only | `0` Buy / `1` Sell, by the sign of the amount | `kBuy` / `kSell` by the sign of the amount |
-| 22 | `price_decimal_places` | collateral only | Decimal places of the symbol's price | `symbol.GetDecimalPlaces()` |
-| 23 | `time_inserted` | *added by the view* | When the row landed in the database | — |
-| 24 | `is_collateral` | *added by the view* | `symbol_id <> 0` | — |
+Columns 1–22 are those of [`trades`](trades.md#columns), with the same types and meanings:
 
-Types are those of the same columns in [`trades`](trades.md#columns); `is_collateral` is a `BOOLEAN`. The *Source*
-column is the trade server code each value was traced to when the view was built.
+| # | Column | Populated |
+|---|--------|-----------|
+| 1 | `sender_id` | always |
+| 2 | `group_name` | always |
+| 3 | `symbol_name` | always |
+| 4 | `trade_id` | always |
+| 5 | `time_created` | always |
+| 6 | `time_modified` | always |
+| 7 | `trading_account_id` | always |
+| 8 | `group_id` | always |
+| 9 | `trade_type` | always |
+| 10 | `notional_value_in_original_currency` | always |
+| 11 | `notional_value_in_account_currency` | always |
+| 12 | `entry_type` | always |
+| 13 | `reason` | always |
+| 14 | `account_currency_decimal_places` | always |
+| 15 | `comment` | always |
+| 16 | `volume` | collateral only |
+| 17 | `contract_size` | collateral only |
+| 18 | `market_bid` | collateral only |
+| 19 | `market_ask` | collateral only |
+| 20 | `symbol_id` | collateral only |
+| 21 | `side` | collateral only |
+| 22 | `price_decimal_places` | collateral only |
+| 23 | `time_inserted` | *added by the view*: when the row landed in the database |
+| 24 | `is_collateral` | *added by the view*: `symbol_id <> 0` |
 
-> **Note:** Two values disagree with the *Export Setup* guide. The guide gives `entry_type` as always `0` In on a
-> non-trading record, where the source mapping above has `In` or `Out` by direction; and it gives `reason` as `1`
-> Admin **or `11` AgentCommission**, where the source mapping above has `kAdmin` — so the AgentCommission records
-> may populate columns this view does not expose. Confirm `entry_type` with the
-> trade server team before relying on it; the sign of the amount always tells a deposit from a withdrawal.
+`is_collateral` is a `BOOLEAN`.
 
 ---
 
 ## Collateral transfers
 
-A **collateral transfer** is one whose currency differs from the account currency — the API's *asset* transfer,
-whose amount is in another currency or an asset. The trade server resolves a symbol for it and fills columns 16–22
+A **collateral transfer** is one whose currency differs from the account currency: its amount is in another
+currency or an asset. The trade server resolves a symbol for it and fills columns 16–22
 from that symbol and the top of its book; a plain transfer leaves them at `0`. `is_collateral` is what tells the two apart — `symbol_id` is the one of the seven that cannot legitimately be
 `0` on a collateral transfer.
 

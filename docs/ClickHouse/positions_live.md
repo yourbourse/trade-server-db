@@ -20,14 +20,12 @@ ClickHouse · view · [Schema Reference](../SCHEMA_REFERENCE.md)
 | Kind | Plain view over [`position_events`](position_events.md), `SQL SECURITY INVOKER` |
 | Default name | `positions_live` — renamed with `--variables positions_live_view=…` |
 | One row per | Open position of every sender, as of the latest complete snapshot and the changes after it |
-| Columns | Every column of `position_events` except the `MATERIALIZED` `marker_sequence` |
 | Freshness | Always current: the query runs on every read |
 | Grants | `ro`: `SELECT`, which also needs `SELECT` on `position_events` · `exporter`: none |
 
-[`position_events`](position_events.md) is a change stream: every version of every position until the merges collapse them,
-the `Delete` rows of closed positions, and the markers of each snapshot. This view turns it into the current state.
-It reads the table with `FINAL`, keeps the latest version of each position, drops the closed ones and the markers,
-and hides every position the latest complete snapshot no longer holds.
+This view turns [`position_events`](position_events.md) into the current state. It reads the table with `FINAL`, keeps
+the latest version of each position, drops the closed ones and the markers, and hides every position the latest complete
+snapshot no longer holds.
 
 This is **the one definition of the state**. [`positions`](positions.md) stores the same rows on a
 schedule by selecting from this view, so a change to the query here reaches it on its next refresh.
@@ -96,10 +94,8 @@ position's latest change.
 
 ## The snapshot protocol
 
-`position_events` carries a position as an `Upsert` for each change and a `Delete` when it closes, and full
-snapshots: a `SnapshotStart`, an `Upsert` for every position open at the time, and a `SnapshotEnd`. The snapshot is
-what lets the view forget a position whose `Delete` never arrived: a position that is not in the latest complete
-snapshot is hidden.
+The snapshot is what lets the view forget a position whose `Delete` never arrived: a position that is not in the latest
+complete snapshot is hidden.
 
 For every sender the view computes a **watermark**: the `sequence` of the latest `SnapshotStart` that has a
 `SnapshotEnd` after it. Then:

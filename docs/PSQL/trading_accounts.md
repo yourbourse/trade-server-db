@@ -85,7 +85,7 @@ same meanings, minus the log's own envelope (`id`, `time_inserted`, `event_type`
 | Column | Type | Notes |
 |--------|------|-------|
 | `sender_id`, `trading_account_id` | `BIGINT` | `PRIMARY KEY (sender_id, trading_account_id)` |
-| `source_event_row_id` | `BIGINT` | The `trading_account_events.id` this state came from. Traceability, and what a resync's end marker compares against |
+| `source_event_row_id` | `BIGINT` | The `trading_account_events.id` this state came from. Traceability, and what a resync's `3` compares against |
 | `time_applied` | `TIMESTAMP WITH TIME ZONE` | When the projection last wrote the row, as against `time_modified`, when the account last changed |
 
 Every column is `NOT NULL`. There is deliberately **no foreign key** on `source_event_row_id`: an event ages out of
@@ -110,23 +110,25 @@ CREATE TRIGGER trg_project_trading_accounts
 EXECUTE FUNCTION project_trading_accounts();
 ```
 
+What it does for each [`event_type`](trading_account_events.md#event-types) of the inserted row:
+
 | `event_type` | What the trigger does |
 |--------------|-----------------------|
-| `0` Upsert | Upserts the account's row, stamped with the event's `id`. Last write wins, with no version guard |
-| `1` Delete | Deletes the account's row |
-| `2` SnapshotStart | **Nothing.** The row's own `id` is the watermark the end marker reads back out of the log |
-| `3` SnapshotEnd | Deletes that sender's rows stamped older than the newest SnapshotStart before it |
+| `0` | Upserts the account's row, stamped with the event's `id`. Last write wins, with no version guard |
+| `1` | Deletes the account's row |
+| `2` | **Nothing.** The row's own `id` is the watermark the `3` reads back out of the log |
+| `3` | Deletes that sender's rows stamped older than the newest `2` before it |
 | anything else | Nothing — stored in the log, not projected, and no batch fails |
 
 Ordering is by arrival, never by `version`: trading account ids are reused after deletion, so a reused id restarts
-its version sequence, and deletions and markers carry `version 0` anyway.
+its version sequence.
 
-A resync sweeps at the **end** marker rather than the start, so the table stays complete and readable for the
+A resync sweeps at the `3` rather than the `2`, so the table stays complete and readable for the
 whole resync.
 
 The script is re-runnable and ends with a reconcile pass that replays the newest retained event per account, so
 `--force` repairs a dropped trigger and corrects rows an earlier, buggy version of the projection wrote. The pass also
-re-applies a resync sweep the trigger missed because it was absent when the end marker arrived. It cannot recover
+re-applies a resync sweep the trigger missed because it was absent when the `3` arrived. It cannot recover
 what the retention window has dropped; only a new resync in the log replaces it — when the trade server sends one
 is described in the *Export Setup* guide. The shared mechanism is described once in
 [Event logs and their projections](../SCHEMA_REFERENCE.md#event-logs-and-their-projections).
@@ -135,24 +137,21 @@ is described in the *Export Setup* guide. The shared mechanism is described once
 
 ## trading_accounts_resync
 
-Whether each sender's picture of the live account set is settled or still converging, aggregated from the resync
-markers in [`trading_account_events`](trading_account_events.md#event-types) — `event_type` `2` SnapshotStart and
-`3` SnapshotEnd. There is no
-table behind it: the markers are the record of every resync, so the answer cannot disagree with the log. A sender
-that has never resynced has no row.
+Whether each sender's picture of the live account set is settled or still converging, aggregated from the rows of
+[`trading_account_events`](trading_account_events.md#event-types) with `event_type` `2` and `3`. There is no table
+behind it, so the answer cannot disagree with the log. A sender that has never resynced has no row.
 
 | Column | Type | Notes |
 |--------|------|-------|
 | `sender_id` | `BIGINT` | One row per sender that has ever resynced |
-| `resync_started_event_row_id` | `BIGINT` | The log row the newest start marker arrived as — the watermark the end marker compares `source_event_row_id` against |
+| `resync_started_event_row_id` | `BIGINT` | The `trading_account_events.id` of the newest `2` — the watermark the `3` compares `source_event_row_id` against |
 | `time_resync_started` | `TIMESTAMP WITH TIME ZONE` | When the newest resync started |
 | `time_resync_finished` | `TIMESTAMP WITH TIME ZONE` | When a resync last finished. While one is in progress this belongs to the *previous* resync — read it together with `resync_in_progress` |
-| `resync_in_progress` | `BOOLEAN` | A start marker with no end marker after it |
+| `resync_in_progress` | `BOOLEAN` | A `2` with no `3` after it |
 
-It matters because `trading_accounts` carries a mixture between the two markers: accounts the resync has
-re-announced are current, accounts it has not reached yet still carry their pre-resync state, and accounts deleted
-while the sender was down survive until the end marker sweeps them. Bounded and plausible rather than wrong — and a
-reader that cares can tell the two situations apart here.
+Between a `2` and its `3`, `trading_accounts` is a mixture: accounts the resync has re-announced are current, the rest
+still carry their pre-resync state, and accounts deleted while the sender was down survive until the `3` sweeps them.
+Bounded and plausible rather than wrong — and a reader that cares can tell the two situations apart here.
 
 | | |
 |---|---|

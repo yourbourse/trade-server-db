@@ -168,12 +168,11 @@ and `time_applied` — except that `tags`, added later, comes after those two:
 | Column | Type | Notes |
 |--------|------|-------|
 | `sender_id`, `client_id` | `BIGINT` | `PRIMARY KEY (sender_id, client_id)` |
-| `source_event_row_id` | `BIGINT` | The `client_events.id` this state came from. Traceability, and what a resync's end marker compares against |
+| `source_event_row_id` | `BIGINT` | The `client_events.id` this state came from. Traceability, and what a resync's `3` compares against |
 | `time_applied` | `TIMESTAMP WITH TIME ZONE` | When the projection last wrote the row, as against `time_modified`, when the client last changed |
 
 Every column is `NOT NULL`, and none but `time_applied` has a default: the projection always writes every column,
-and a default would only mask one it had forgotten. The column descriptions, the enum values and the units of the
-experience columns are on [`client_events`](client_events.md#columns).
+and a default would only mask one it had forgotten.
 
 > **Note:** A column added to `client_events` has to be added here too, and to every column list in the projection.
 > `EventLogSchemaIntegrationTests` fails on a column missing here, and `EventLogProjectionIntegrationTests` on one
@@ -182,9 +181,8 @@ experience columns are on [`client_events`](client_events.md#columns).
 > projection script then drops the default in the transaction that installs the function that does. See
 > [Event logs and their projections](../SCHEMA_REFERENCE.md#event-logs-and-their-projections).
 
-There is deliberately **no foreign key** on `source_event_row_id`, for the same reason as on
-[`trading_accounts`](trading_accounts.md#columns): an event ages out of the retention window long before the client
-does.
+There is deliberately **no foreign key** on `source_event_row_id`: an event ages out of the retention window long
+before the client does, and a foreign key would make that purge either fail or cascade into here.
 
 No indexes beyond the primary key. The table is bounded at roughly the live client count — fewer rows than there are
 trading accounts, since a client may hold several — so a filter the primary key cannot serve is a scan of a small
@@ -205,20 +203,20 @@ CREATE TRIGGER trg_project_clients
 EXECUTE FUNCTION project_clients();
 ```
 
-It behaves exactly as [the trading account projection](trading_accounts.md#projection) does, against the client
-tables:
+What it does for each [`event_type`](client_events.md#event-types) of the inserted row:
 
 | `event_type` | What the trigger does |
 |--------------|-----------------------|
-| `0` Upsert | Upserts the client's row, stamped with the event's `id`. Last write wins, with no version guard |
-| `1` Delete | Deletes the client's row |
-| `2` SnapshotStart | **Nothing.** The row's own `id` is the watermark the end marker reads back out of the log |
-| `3` SnapshotEnd | Deletes that sender's rows stamped older than the newest SnapshotStart before it |
+| `0` | Upserts the client's row, stamped with the event's `id`. Last write wins, with no version guard |
+| `1` | Deletes the client's row |
+| `2` | **Nothing.** The row's own `id` is the watermark the `3` reads back out of the log |
+| `3` | Deletes that sender's rows stamped older than the newest `2` before it |
 | anything else | Nothing — stored in the log, not projected, and no batch fails |
 
-The script is re-runnable and ends with the same reconcile pass, which also applies a resync sweep the trigger missed
-because it was absent when the end marker arrived — see
-[Event logs and their projections](../SCHEMA_REFERENCE.md#event-logs-and-their-projections).
+The script is re-runnable and ends with a reconcile pass that replays the newest retained event per client, so
+`--force` repairs a dropped trigger and corrects rows an earlier, buggy version of the projection wrote. The pass also
+re-applies a resync sweep the trigger missed because it was absent when the `3` arrived. It cannot recover what the
+retention window has dropped; only a new resync in the log replaces it.
 
 > **Note:** The projection names sixty-six columns in four places — the `INSERT` and the `ON CONFLICT` `SET` in the
 > function, then both again in the reconcile. Reading those lists against each other is not a realistic review, so
@@ -230,9 +228,22 @@ because it was absent when the end marker arrived — see
 
 ## clients_resync
 
-The same answer as [`trading_accounts_resync`](trading_accounts.md#trading_accounts_resync), for the client export,
-aggregated from the resync markers in [`client_events`](client_events.md#event-types) — the same columns with the
-same meanings. It is a separate view because the two logs are separate: a sender can be mid-resync on
+Whether each sender's picture of the live client set is settled or still converging, aggregated from the rows of
+[`client_events`](client_events.md#event-types) with `event_type` `2` and `3`. There is no table behind it, so the
+answer cannot disagree with the log. A sender that has never resynced has no row.
+
+| Column | Type | Notes |
+|--------|------|-------|
+| `sender_id` | `BIGINT` | One row per sender that has ever resynced |
+| `resync_started_event_row_id` | `BIGINT` | The `client_events.id` of the newest `2` — the watermark the `3` compares `source_event_row_id` against |
+| `time_resync_started` | `TIMESTAMP WITH TIME ZONE` | When the newest resync started |
+| `time_resync_finished` | `TIMESTAMP WITH TIME ZONE` | When a resync last finished. While one is in progress this belongs to the *previous* resync — read it together with `resync_in_progress` |
+| `resync_in_progress` | `BOOLEAN` | A `2` with no `3` after it |
+
+Between a `2` and its `3`, `clients` is a mixture: clients the resync has re-announced are current, the rest still
+carry their pre-resync state, and clients deleted while the sender was down survive until the `3` sweeps them.
+
+The view is separate from `trading_accounts_resync` because the two logs are separate: a sender can be mid-resync on
 clients while its trading account picture is settled, and vice versa.
 
 | | |

@@ -20,12 +20,10 @@ ClickHouse · view · [Schema Reference](../SCHEMA_REFERENCE.md)
 | Kind | Refreshable materialized view over [`account_states_live`](account_states_live.md), into a plain `MergeTree` |
 | Default name | `account_states` — renamed with `--variables account_states_view=…` |
 | One row per | Trading account of every sender, as of the latest complete snapshot and the changes after it |
-| Columns | Those of `account_states_live`: every column of `account_state_events` except `marker_sequence` |
 | Refresh | Every 300 seconds (5 minutes) by default — `--variables account_states_refresh_seconds=…` |
 | Grants | `ro`: `SELECT` · `exporter`: none |
 
-[`account_states_live`](account_states_live.md) computes the current state of the trading accounts from the
-[`account_state_events`](account_state_events.md) change stream on every read. This view stores that result: on every
+This view stores the result of [`account_states_live`](account_states_live.md): on every
 refresh it runs `SELECT * FROM account_states_live` and replaces its rows with what comes back. Readers get a plain
 table and never pay for `FINAL` themselves; the price is staleness — the view shows the stream as it stood at the last
 refresh.
@@ -66,9 +64,8 @@ prints the period in the largest whole unit: `REFRESH EVERY 3600 SECOND` reads b
 
 ## Columns
 
-Every column of [`account_states_live`](account_states_live.md#columns), which are those of
-[`account_state_events`](account_state_events.md#columns) except `marker_sequence`, with the same types and meanings
-and in the same order. `event_type` is always `Upsert` and `trading_account_id` is never `0`.
+Every column of [`account_states_live`](account_states_live.md#columns), with the same types and meanings and in the
+same order.
 
 ---
 
@@ -111,8 +108,7 @@ versions and the TTL removes old `Delete` rows — see
 - The data is as fresh as the last refresh — up to the refresh period, plus the time a refresh takes, behind
   `account_state_events`. Read [`account_states_live`](account_states_live.md) when that is too old.
 - Filter on `sender_id`, and pair every id with it — see
-  [Every id is scoped to its sender](../SCHEMA_REFERENCE.md#every-id-is-scoped-to-its-sender). A sender with no
-  complete snapshot yet has no rows.
+  [Every id is scoped to its sender](../SCHEMA_REFERENCE.md#every-id-is-scoped-to-its-sender).
 - The money columns are in each account's own currency: group or filter by `account_currency` before summing them.
 - With `--cluster`, each node holds its own copy, refreshed from its own replica of `account_state_events`; two nodes
   can be a refresh apart.

@@ -152,7 +152,7 @@ exposes exactly those.
 | Column | Type | Description |
 |--------|------|-------------|
 | `executed_price` | `NUMERIC` | Price the trade executed at |
-| `volume` | `NUMERIC` | Volume, in lots |
+| `volume` | `NUMERIC` | Volume, in lots. Collateral transfer: the amount converted at the symbol's rate |
 | `order_id` | `BIGINT` | The order that generated the trade |
 | `position_id` | `BIGINT` | The position the trade belongs to. On a reversal (`entry_type` `2` InOut) the position it opened — the one it closed is `closed_position_id` |
 | `profit` | `NUMERIC` | Realised profit or loss, in account currency, on a trade that closes a position (`Out`, `InOut`). `0` on an opening trade |
@@ -164,11 +164,11 @@ exposes exactly those.
 | `contract_size` | `NUMERIC` | The instrument's contract size at execution, for example `100000` for a standard FX lot |
 | `tick_value` | `NUMERIC` | Value of one tick of movement, in account currency, at execution |
 | `tick_size` | `NUMERIC` | The instrument's minimum price increment, at execution |
-| `market_bid` | `NUMERIC` | Market bid at execution |
-| `market_ask` | `NUMERIC` | Market ask at execution |
-| `symbol_id` | `BIGINT` | The instrument. `0` on a non-trading record other than a collateral transfer |
+| `market_bid` | `NUMERIC` | Market bid at execution. Collateral transfer: the top of the symbol's book |
+| `market_ask` | `NUMERIC` | Market ask at execution. Collateral transfer: the top of the symbol's book |
+| `symbol_id` | `BIGINT` | The instrument; on a collateral transfer, the symbol the amount was converted through. `0` on a non-trading record other than a collateral transfer |
 | `group_markup` | `NUMERIC` | Price markup applied by the trading group |
-| `side` | `SMALLINT` | `0` Buy, `1` Sell |
+| `side` | `SMALLINT` | `0` Buy, `1` Sell. Collateral transfer: by the sign of the amount |
 | `price_decimal_places` | `SMALLINT` | Decimal places of the instrument's price |
 | `agent_commission` | `NUMERIC` | Commission paid to the introducing broker or agent |
 | `notional_value_in_usd` | `NUMERIC` | The notional value converted to USD |
@@ -242,10 +242,8 @@ the complement of the trades'.
 | `1` | Out | Closes an existing position |
 | `2` | InOut | Reverses: closes the existing position and opens the opposite one |
 
-> **Note:** On a non-trading record the *Export Setup* guide gives `entry_type` as always `0` In, while the
-> [`cash_transfers`](cash_transfers.md#columns) source mapping, read from the trade server when the view was built,
-> has the trade server write `In` or `Out` by the direction of the amount. Which one the current trade server
-> writes is to be confirmed with its team; until then, tell a deposit from a withdrawal by the sign of the amount.
+On a non-trading record `entry_type` is `0`, except on a collateral transfer with a negative amount, where it is `1`.
+A deposit and a withdrawal both carry `0`: tell them apart by the sign of the amount.
 
 ### `reason`
 
@@ -264,7 +262,8 @@ the complement of the trades'.
 | `10` | ConnectorExecution | Executed by an external liquidity connector |
 | `11` | AgentCommission | Agent commission trade |
 
-A non-trading record always carries `1` Admin or `11` AgentCommission.
+A non-trading record carries `1`, except an agent commission the trade server accrues itself (`trade_type` `10`),
+which carries `11`.
 
 ---
 
