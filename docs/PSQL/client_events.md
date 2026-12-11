@@ -140,16 +140,16 @@ CREATE INDEX idx_markers_client_events
 
 ## Event types
 
-| Value | Name | Meaning | Content columns | `client_id` |
-|-------|------|---------|-----------------|-------------|
-| `0` | Upsert | The client's current full state — used for a creation and a modification alike | All populated | The client |
-| `1` | Delete | The client was removed | Zeros | The deleted client |
-| `2` | SnapshotStart | A resync begins: every live client follows as an Upsert | Zeros | `0` |
-| `3` | SnapshotEnd | The resync is complete | Zeros | `0` |
-| anything else | — | Unknown to this schema — stored, not projected | — | — |
+| Value | Meaning |
+|-------|---------|
+| `0` | The client's current full state — used for a creation and a modification alike |
+| `1` | The client was removed |
+| `2` | A resync begins: every live client follows as a row with `event_type` `0` |
+| `3` | The resync is complete |
+| anything else | Unknown to this schema — stored, not projected |
 
-On a Delete only `id`, `time_inserted`, `sender_id`, `event_type` and `client_id` are valid; on a SnapshotStart or
-SnapshotEnd only `id`, `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
+On a row with `event_type` `1` only `id`, `time_inserted`, `sender_id`, `event_type` and `client_id` are valid; on
+`2` or `3` only `id`, `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
 
 A consumer reading the log directly treats a resync the same way as on
 [`trading_account_events`](trading_account_events.md#reading-the-log).
@@ -170,8 +170,8 @@ types in the agreed order* in `ClientsIntegrationTests` pins them.
 | `sender_id` | `BIGINT` | The trade server instance that produced the event |
 | `event_type` | `SMALLINT` | See [Event types](#event-types) |
 | **Client** | | |
-| `client_id` | `BIGINT` | API `id`. The client. `0` on both markers. The identifier `trading_accounts.client_id` carries |
-| `version` | `BIGINT` | The client's version, incremented on each modification. `0` on a deletion and on both markers |
+| `client_id` | `BIGINT` | API `id`. The client. The identifier `trading_accounts.client_id` carries |
+| `version` | `BIGINT` | The client's version, incremented on each modification |
 | `client_type` | `INTEGER` | Individual or Corporate — see [Values](#values) |
 | `client_status` | `INTEGER` | Where the client stands with KYC and the broker — see [Values](#values) |
 | `assigned_manager` | `BIGINT` | The trading account id of the client's account manager. `0` when unassigned |
@@ -245,7 +245,7 @@ types in the agreed order* in `ClientsIntegrationTests` pins them.
 | **Tags** | | |
 | `tags` | `VARCHAR(512)` | Free-text client tags, up to 511 characters in the API |
 
-On a Delete and on both markers the experience columns are `0`, not `-1`. The API takes the experience fields as
+On a row with `event_type` `1`, `2` or `3` the experience columns are `0`, not `-1`. The API takes the experience fields as
 optional and never below `0`; the `-1` is how the export writes one the client left out.
 
 The text columns carry `DEFAULT ''`, as the agreed schema declares them; `clients` does not, because the projection
@@ -297,39 +297,39 @@ A value this table does not list is stored like any other integer: nothing valid
 
 **`client_status`**
 
-| Value | Name | Meaning |
-|-------|------|---------|
-| `0` | Registered | Registered; KYC not passed |
-| `1` | NotInterested | A lead that is not interested in becoming a client |
-| `2` | NeedMoreInfo | More documents are needed to pass KYC |
-| `3` | Active | KYC passed |
-| `4` | Suspended | Temporarily suspended |
-| `5` | Rejected | The account opening application was rejected, or KYC not passed |
-| `6` | Closed | Closed by the client |
-| `7` | Terminated | Closed by the broker |
+| Value | Meaning |
+|-------|---------|
+| `0` | Registered; KYC not passed |
+| `1` | A lead that is not interested in becoming a client |
+| `2` | More documents are needed to pass KYC |
+| `3` | KYC passed |
+| `4` | Temporarily suspended |
+| `5` | The account opening application was rejected, or KYC not passed |
+| `6` | Closed by the client |
+| `7` | Closed by the broker |
 
 **`person_industry`**
 
-| Value | Name | Meaning |
-|-------|------|---------|
-| `1` | Agriculture | Agriculture, forestry and fishing |
-| `2` | Construction | Architecture and construction |
-| `3` | Management | Administration and business management |
-| `4` | Communication | Audio/video technology and communication |
-| `5` | Education | Education and training |
-| `6` | Government | State and administrative management |
-| `7` | Healthcare | Human health and social work |
-| `8` | Tourism | Tourism, accommodation and food service |
-| `9` | Financial | Financial and insurance activities |
-| `10` | IT | Information technology |
-| `11` | Security | Legal and public safety, correction and protection services |
-| `12` | Manufacturing | Manufacturing and production |
-| `13` | Entertainment | Arts, entertainment and recreation |
-| `14` | Science | Professional, scientific and technical activities |
-| `15` | Transportation | Transportation and storage |
-| `16` | Engineering | Engineering and mathematics |
-| `17` | Trade | Wholesale and retail trade |
-| `18` | Other | Any other industry |
+| Value | Meaning |
+|-------|---------|
+| `1` | Agriculture, forestry and fishing |
+| `2` | Architecture and construction |
+| `3` | Administration and business management |
+| `4` | Audio/video technology and communication |
+| `5` | Education and training |
+| `6` | State and administrative management |
+| `7` | Human health and social work |
+| `8` | Tourism, accommodation and food service |
+| `9` | Financial and insurance activities |
+| `10` | Information technology |
+| `11` | Legal and public safety, correction and protection services |
+| `12` | Manufacturing and production |
+| `13` | Arts, entertainment and recreation |
+| `14` | Professional, scientific and technical activities |
+| `15` | Transportation and storage |
+| `16` | Engineering and mathematics |
+| `17` | Wholesale and retail trade |
+| `18` | Any other industry |
 
 **`person_education`** — `1` Secondary: secondary school or equivalent · `2` Bachelor: a bachelor's degree or
 equivalent · `3` Master: a master's degree or equivalent · `4` PhD: a PhD or equivalent · `5` Other.

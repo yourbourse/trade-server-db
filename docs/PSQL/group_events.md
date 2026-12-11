@@ -91,13 +91,13 @@ CREATE INDEX idx_markers_group_events
 
 ## Event types
 
-| `event_type` | Meaning | Content columns | `group_id` | `version` |
-|--------------|---------|-----------------|------------|-----------|
-| `0` | Group state — a creation or a modification | The full configuration | The group | The group's version |
-| `1` | Deletion | Zeros | The group | `0` |
-| `2` | Resync started | Zeros | `0` | `0` |
-| `3` | Resync finished | Zeros | `0` | `0` |
-| anything else | Unknown to this schema — stored, not projected | — | — | — |
+| `event_type` | Meaning |
+|--------------|---------|
+| `0` | Group state — a creation or a modification |
+| `1` | Deletion |
+| `2` | Resync started |
+| `3` | Resync finished |
+| anything else | Unknown to this schema — stored, not projected |
 
 On a deletion only `id`, `time_inserted`, `sender_id`, `event_type` and `group_id` are valid; on a resync marker only `id`,
 `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
@@ -119,8 +119,8 @@ and the descriptions are the API's.
 | `time_inserted` | `TIMESTAMP WITH TIME ZONE` | When the row reached PostgreSQL; defaults to `now()`. A whole batch shares one, so it cannot order events |
 | `sender_id` | `BIGINT` | The trade server instance that produced the event |
 | `event_type` | `SMALLINT` | See [Event types](#event-types) |
-| `group_id` | `BIGINT` | API `id`. The group. `0` on both markers. The identifier `trading_accounts`, `trades`, the statements and the snapshots carry under that name |
-| `version` | `BIGINT` | The group's version as of this event. `0` on a deletion and on both markers |
+| `group_id` | `BIGINT` | API `id`. The group. The identifier `trading_accounts`, `trades`, the statements and the snapshots carry under that name |
+| `version` | `BIGINT` | The group's version as of this event |
 | `name` | `VARCHAR(128)` | The group's name with its full path, for example `real/FPlive/CHF_IN_NT_R_H`. What `trades`, the statements and the snapshots carry as `group_name` |
 | `company` | `VARCHAR(64)` | Company name |
 | `email_service_id` | `BIGINT`, **nullable** | The email service configuration that sends the group's reports and statements. `NULL` or `0`: no emails are sent |
@@ -146,8 +146,8 @@ and the descriptions are the API's.
 | `symbol_group_profile_count` | `BIGINT` | How many entries the group's `symbols` list has — see [the lists](#the-two-lists-exported-as-counts) |
 | `commission_profile_count` | `BIGINT` | How many entries the group's `commissionProfiles` list has |
 
-Every column but `email_service_id` is `NOT NULL`. A deletion carries `version` `0` — see
-[Event types](#event-types) — so it cannot be ordered into a group's history by its `version`. Use `id`.
+Every column but `email_service_id` is `NOT NULL`. A deletion carries `version` `0`, so it cannot be ordered into a
+group's history by its `version`. Use `id`.
 
 `email_service_id` is nullable because the API's `emailServiceId` is optional. The trade server treats `NULL` and
 `0` alike — no email service, so no emails — and a reader asking whether a group sends reports has to test for both.

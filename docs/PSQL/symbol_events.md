@@ -209,13 +209,13 @@ CREATE INDEX idx_markers_symbol_events
 
 ## Event types
 
-| `event_type` | Meaning | Content columns | `symbol_id` | `version` |
-|--------------|---------|-----------------|-------------|-----------|
-| `0` | Symbol state — a creation or a modification | The full configuration | The symbol | The symbol's version |
-| `1` | Deletion | Zeros | The symbol | `0` |
-| `2` | Resync started | Zeros | `0` | `0` |
-| `3` | Resync finished | Zeros | `0` | `0` |
-| anything else | Unknown to this schema — stored, not projected | — | — | — |
+| `event_type` | Meaning |
+|--------------|---------|
+| `0` | Symbol state — a creation or a modification |
+| `1` | Deletion |
+| `2` | Resync started |
+| `3` | Resync finished |
+| anything else | Unknown to this schema — stored, not projected |
 
 On a deletion only `id`, `time_inserted`, `sender_id`, `event_type` and `symbol_id` are valid; on a resync marker only `id`,
 `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
@@ -228,8 +228,8 @@ Upsert, Delete, SnapshotStart and SnapshotEnd; for symbols the trade server team
 ## Columns
 
 111 columns: three service columns, the event type, the symbol's id and 106 configuration fields, in the order the
-table declares them. Every column is `NOT NULL`. A deletion carries `version` `0` — see
-[Event types](#event-types) — so it cannot be ordered into a symbol's history by its `version`. Use `id`.
+table declares them. Every column is `NOT NULL`. A deletion carries `version` `0`, so it cannot be
+ordered into a symbol's history by its `version`. Use `id`.
 
 The configuration fields are the trade server's symbol configuration, as the Admin REST API's `Symbol` resource
 carries it; the descriptions are the API's. Where a column is not simply the snake case of its API field, the field
@@ -241,7 +241,7 @@ is named.
 | `time_inserted` | `TIMESTAMP WITH TIME ZONE` | When the row reached PostgreSQL; defaults to `now()`. A whole batch shares one, so it cannot order events |
 | `sender_id` | `BIGINT` | The trade server instance that produced the event |
 | `event_type` | `SMALLINT` | See [Event types](#event-types) |
-| `symbol_id` | `BIGINT` | API `id`. The symbol. `0` on both markers. The identifier `trades` and the snapshots carry under that name |
+| `symbol_id` | `BIGINT` | API `id`. The symbol. The identifier `trades` and the snapshots carry under that name |
 | **Quoting and filtering** | | |
 | `throttling_price_update_count` | `INTEGER` | API `throttling`. Most price updates published per second, `0`–`1000`; `0` turns throttling off and every update is published |
 | `spread_balance` | `INTEGER` | Skews the spread around the mid-price: this many points are added to both the bid and the ask |
@@ -324,7 +324,7 @@ is named.
 | `swap_year_days` | `INTEGER` | Days in a year, for swap calculations |
 | `swap_mode` | `INTEGER` | How swaps are calculated — see [Values](#values) |
 | **Version and validity** | | |
-| `version` | `BIGINT` | The symbol's version. `0` on a deletion and on both markers |
+| `version` | `BIGINT` | The symbol's version |
 | `start_date_time` | `TIMESTAMP WITH TIME ZONE` | From when the symbol is active |
 | `end_date_time` | `TIMESTAMP WITH TIME ZONE` | Until when the symbol is active |
 | **Classification** | | |

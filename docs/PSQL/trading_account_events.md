@@ -74,16 +74,16 @@ CREATE INDEX idx_markers_trading_account_events
 
 ## Event types
 
-| Value | Name | Meaning | Content columns | `trading_account_id` |
-|-------|------|---------|-----------------|----------------------|
-| `0` | Upsert | The account's current full state — used for a creation and a modification alike | All populated | The account |
-| `1` | Delete | The account was removed | Zeros | The deleted account |
-| `2` | SnapshotStart | A resync begins: every live account follows as an Upsert | Zeros | `0` |
-| `3` | SnapshotEnd | The resync is complete | Zeros | `0` |
-| anything else | — | Unknown to this schema | — | — |
+| Value | Meaning |
+|-------|---------|
+| `0` | The account's current full state — used for a creation and a modification alike |
+| `1` | The account was removed |
+| `2` | A resync begins: every live account follows as a row with `event_type` `0` |
+| `3` | The resync is complete |
+| anything else | Unknown to this schema |
 
-On a Delete only `id`, `time_inserted`, `sender_id`, `event_type` and `trading_account_id` are valid; on a SnapshotStart or
-SnapshotEnd only `id`, `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
+On a row with `event_type` `1` only `id`, `time_inserted`, `sender_id`, `event_type` and `trading_account_id` are valid; on
+`2` or `3` only `id`, `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
 
 An unknown event type is stored like any other row and simply not projected, so a trade server that gains one
 cannot stall the export of a database that has not been migrated to know it.
@@ -101,8 +101,8 @@ Three service columns and 14 data columns, every one `NOT NULL`.
 | `sender_id` | `BIGINT` | The trade server instance that produced the event |
 | `event_type` | `SMALLINT` | See [Event types](#event-types) |
 | **Identifiers** | | |
-| `trading_account_id` | `BIGINT` | API `id`. The account. `0` on both markers |
-| `version` | `BIGINT` | The account's version — the API's resource version, incremented on each modification. `0` on a deletion and on both markers |
+| `trading_account_id` | `BIGINT` | API `id`. The account |
+| `version` | `BIGINT` | The account's version — the API's resource version, incremented on each modification |
 | `group_id` | `BIGINT` | The account's current group |
 | `client_id` | `BIGINT` | The client that owns the account — `client_events.client_id` |
 | **Timestamps** | | |
@@ -141,10 +141,10 @@ carries `version 0`, which is why it cannot be ordered into an account's history
 For "which accounts are live and how is each configured", read [`trading_accounts`](trading_accounts.md) — it is
 this log already reduced. Read the log itself for an account's history, or to build a projection of your own.
 
-A **resync** is a bracketed range: a SnapshotStart, then an Upsert for every live account, then a SnapshotEnd. It is
+A **resync** is a bracketed range: a row with `event_type` `2`, then a `0` for every live account, then a `3`. It is
 the accounts' full state at that moment; when the trade server sends one is described in the *Export Setup* guide. A
-consumer starting fresh treats the Upserts between a SnapshotStart and its SnapshotEnd as a consistent snapshot, and
-ignores what came before the SnapshotStart in its favour. An account the resync did not re-announce no longer exists.
+consumer starting fresh treats the `0` rows between a `2` and its `3` as a consistent snapshot, and ignores what came
+before the `2` in its favour. An account the resync did not re-announce no longer exists.
 
 ```sql
 -- one account's history, in the order it was recorded
