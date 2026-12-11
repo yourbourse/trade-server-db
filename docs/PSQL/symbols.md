@@ -256,7 +256,7 @@ tables:
 
 | `event_type` | What the trigger does |
 |--------------|-----------------------|
-| `0` symbol state | Upserts the symbol's row, stamped with the event's `id` |
+| `0` symbol state | Upserts the symbol's row, stamped with the event's `id`. Last write wins, with no version guard |
 | `1` deletion | Deletes the symbol's row |
 | `2` resync started | **Nothing.** The row's own `id` is the watermark the end marker reads back out of the log |
 | `3` resync finished | Deletes that sender's rows stamped older than the newest `2` before it |

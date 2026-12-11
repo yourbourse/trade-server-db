@@ -210,7 +210,7 @@ tables:
 
 | `event_type` | What the trigger does |
 |--------------|-----------------------|
-| `0` Upsert | Upserts the client's row, stamped with the event's `id` |
+| `0` Upsert | Upserts the client's row, stamped with the event's `id`. Last write wins, with no version guard |
 | `1` Delete | Deletes the client's row |
 | `2` SnapshotStart | **Nothing.** The row's own `id` is the watermark the end marker reads back out of the log |
 | `3` SnapshotEnd | Deletes that sender's rows stamped older than the newest SnapshotStart before it |

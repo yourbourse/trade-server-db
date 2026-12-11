@@ -218,17 +218,6 @@ trade server ───────► <entity>_events ──AFTER INSERT trigger
                              └──────────── <entity>_resync view                   (resync in progress?)
 ```
 
-The log carries four event types, named here as the *Export Setup* guide names them for the trading account and
-client logs:
-
-| `event_type` | Name | Meaning | What the trigger does to the current-state table |
-|--------------|------|---------|--------------------------------------------------|
-| `0` | Upsert | The entity's full state — a creation or a modification | Upserts its row, stamped with the event's `id`. Last write wins, with no version guard |
-| `1` | Delete | The entity was removed | Deletes its row |
-| `2` | SnapshotStart | A resync begins | **Nothing.** The marker's own `id` is the watermark the end marker reads back |
-| `3` | SnapshotEnd | The resync is complete | Deletes that sender's rows stamped older than the newest SnapshotStart before it |
-| anything else | — | Unknown to this schema | Nothing — stored in the log, not projected, and no batch fails |
-
 - **Ordering is by arrival** — the log's `id` — never by `version` or `time_inserted`. A whole batch shares one
   `time_inserted`; ids are reused after deletion, which restarts the version sequence; and deletions and markers
   carry `version 0`.
