@@ -40,6 +40,9 @@ cheaper to read and up to a refresh period old — see
 | `SnapshotStart` | A full snapshot of the sender's open positions begins | `0` |
 | `SnapshotEnd` | The snapshot is complete | `0` |
 
+On a `SnapshotStart` or `SnapshotEnd` row only `sender_id`, `sequence`, `batch_time`, `event_type` and
+`marker_sequence` are valid. Every other column holds a zero that means nothing.
+
 Between the two markers of a snapshot lies an `Upsert` for every position open at the time. What the
 markers mean to a reader — the watermark — is explained on [`positions_live`](positions_live.md#the-snapshot-protocol).
 

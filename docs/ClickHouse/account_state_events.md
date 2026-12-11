@@ -43,6 +43,9 @@ The protocol is the one of [`position_events`](position_events.md), with `tradin
 | `SnapshotStart` | A full snapshot of the sender's account states begins | `0` |
 | `SnapshotEnd` | The snapshot is complete | `0` |
 
+On a `SnapshotStart` or `SnapshotEnd` row only `sender_id`, `sequence`, `batch_time`, `event_type` and
+`marker_sequence` are valid. Every other column holds a zero that means nothing.
+
 Between the two markers of a snapshot lies an `Upsert` for every account at the time. What the
 markers mean to a reader — the watermark — is explained on [`account_states_live`](account_states_live.md#the-snapshot-protocol).
 

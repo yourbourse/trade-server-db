@@ -217,6 +217,9 @@ CREATE INDEX idx_markers_symbol_events
 | `3` | Resync finished | Zeros | `0` | `0` |
 | anything else | Unknown to this schema — stored, not projected | — | — | — |
 
+On a deletion only `id`, `time_inserted`, `sender_id`, `event_type` and `symbol_id` are valid; on a resync marker only `id`,
+`time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
+
 The values are assumed to match the trading account and client logs, where the *Export Setup* guide names them
 Upsert, Delete, SnapshotStart and SnapshotEnd; for symbols the trade server team has yet to confirm them.
 
@@ -225,12 +228,8 @@ Upsert, Delete, SnapshotStart and SnapshotEnd; for symbols the trade server team
 ## Columns
 
 111 columns: three service columns, the event type, the symbol's id and 106 configuration fields, in the order the
-table declares them. Every column is `NOT NULL`, and the exporter writes every one of them on every row — a field
-that does not apply carries a type-appropriate zero (`''`, `0`, `false`, the epoch). A delete row carries those zeros
-in every content column, `version` included, while `symbol_id` still names the symbol; both marker rows carry them in
-`symbol_id` too — see
-[Event types](#event-types). That is why a delete row cannot be ordered into a symbol's history by its `version`. Use
-`id`.
+table declares them. Every column is `NOT NULL`. A deletion carries `version` `0` — see
+[Event types](#event-types) — so it cannot be ordered into a symbol's history by its `version`. Use `id`.
 
 The configuration fields are the trade server's symbol configuration, as the Admin REST API's `Symbol` resource
 carries it; the descriptions are the API's. Where a column is not simply the snake case of its API field, the field
@@ -371,60 +370,73 @@ the API's maximum length.
 
 ## Values
 
-Seven columns hold the trade server's `SymbolConfig` enum **ordinal**; the Admin API sends the member's name. The
-members and their meanings below are the API's. Their numbers are left out on purpose: the API's order is no proof of
-the ordinal — its
-client enums omit the `Unspecified` member the export numbers `0`, and its transfer types are listed in a different
-order from `trade_type` — so they are to be confirmed against the trade server's enums.
+**`trade_mode`**
 
-**`trade_mode`** — Disabled, LongOnly, ShortOnly, CloseOnly, Full.
+| Value | Meaning |
+|-------|---------|
+| `0` | Disabled — no trading; positions can be neither opened nor closed |
+| `1` | Long Only — only buy positions can be opened |
+| `2` | Short Only — only sell positions can be opened |
+| `3` | Close Only — existing positions can only be closed |
+| `4` | Full — no restrictions |
 
-**`margin_calc_mode`** — the margin a position needs:
+**`margin_calc_mode`**
 
-| Member | Margin |
-|--------|--------|
-| Forex | lots × lot size ÷ leverage × percentage, in base currency |
-| CFD | lots × lot size × open price × percentage, in margin currency |
-| CFDLeverage | lots × lot size × open price ÷ leverage × percentage, in margin currency |
-| CFDIndex | lots × lot size × open price × tick value ÷ tick size × percentage, in margin currency |
-| Futures | lots × initial margin, or lots × maintenance margin × percentage, in margin currency |
-| Currency | A single currency held as collateral — not tradable, no margin |
-| Collateral | An asset held as collateral — not tradable, no margin; valued at lots × lot size × open price, in margin currency |
-| ExchangeStocks | Exchange-traded stocks — margin from the exchange margin subsystem; needs `price_corridor_threshold` |
-| ExchangeBonds | Exchange-traded bonds — likewise |
+| Value | Meaning |
+|-------|---------|
+| `0` | Forex — currency pairs |
+| `1` | CFD — stock and commodity CFDs |
+| `2` | Futures — futures |
+| `3` | CFD Index — index CFDs |
+| `4` | CFD Leverage — leveraged CFDs, such as crypto |
+| `5` | Currency — a collateral currency; no margin |
+| `6` | Collateral — a collateral asset; no margin |
 
-A symbol cannot move between an exchange-traded mode and an OTC one after it is created; within either kind the mode
-can change freely.
+**`profit_calc_mode`**
 
-**`profit_calc_mode`** — the profit of a closed position:
+| Value | Meaning |
+|-------|---------|
+| `0` | Forex — currency pairs |
+| `1` | CFD — stock and commodity CFDs |
+| `2` | Futures — futures |
+| `3` | Currency — a collateral currency; no profit |
+| `4` | Collateral — a collateral asset; no profit |
 
-| Member | Profit |
-|--------|--------|
-| Forex | (close price − open price) × lots × lot size, in profit currency |
-| CFD | (close price − open price) × lots × lot size, in profit currency |
-| Futures | (close price − open price) × lots × tick value ÷ tick size, in profit currency |
-| Currency | A single currency — not tradable, no profit |
-| Collateral | An asset held as collateral — not tradable, no profit |
+**`swap_mode`** — what `swap_long` and `swap_short` are
 
-**`chart_mode`** — BidPrice: chart bars are built from the bid.
+| Value | Meaning |
+|-------|---------|
+| `0` | Disabled — no swaps |
+| `1` | Points — price points |
+| `2` | Base Currency — an amount per lot in base currency |
+| `3` | Profit Currency — an amount per lot in profit currency |
+| `4` | Margin Currency — an amount per lot in margin currency |
+| `5` | Account Currency — an amount per lot in account currency |
+| `6` | Interest Current — an annual rate on the notional at the current price |
+| `7` | Interest Open — an annual rate on the notional at the open price |
 
-**`swap_mode`** — the unit of `swap_long` and `swap_short`:
+**`swap_interval`**
 
-| Member | Swaps are |
-|--------|-----------|
-| Disabled | Not charged |
-| Points | In points |
-| BaseCurrency | In base currency, per 1.0 lot |
-| ProfitCurrency | In profit currency, per 1.0 lot |
-| MarginCurrency | In margin currency, per 1.0 lot |
-| AccountCurrency | In account currency, per 1.0 lot |
-| InterestCurrent | Interest on the position's notional value at the current market price |
-| InterestOpen | Interest on the position's notional value at its open price |
+| Value | Meaning |
+|-------|---------|
+| `0` | End of Day — once, at the daily rollover |
+| `1` | Intraday Once Per Full Day — one calculation per 24 hours |
+| `2` | Intraday Twice Per Full Day — two per 24 hours |
+| `3` | Intraday Three Times Per Full Day — three per 24 hours |
+| `4` | Intraday Four Times Per Full Day — four per 24 hours |
 
-**`swap_interval`** — EndOfDay, the default, or an intraday calculation: IntradayOncePerFullDay,
-IntradayTwicePerFullDay, IntradayThreeTimesPerFullDay, IntradayFourTimesPerFullDay.
+**`chart_mode`**
 
-**`delay_mode`** — Realtime, the default, or Delayed by `delay_interval_minutes`.
+| Value | Meaning |
+|-------|---------|
+| `0` | Bid Price — chart bars are built from the bid |
+
+**`delay_mode`**
+
+| Value | Meaning |
+|-------|---------|
+| `0` | Realtime — prices are published as they arrive |
+| `1` | Delayed — prices are published `delay_interval_minutes` late |
 
 ### Where a column name differs from the API
 

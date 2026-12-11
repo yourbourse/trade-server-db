@@ -148,6 +148,9 @@ CREATE INDEX idx_markers_client_events
 | `3` | SnapshotEnd | The resync is complete | Zeros | `0` |
 | anything else | — | Unknown to this schema — stored, not projected | — | — |
 
+On a Delete only `id`, `time_inserted`, `sender_id`, `event_type` and `client_id` are valid; on a SnapshotStart or
+SnapshotEnd only `id`, `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
+
 A consumer reading the log directly treats a resync the same way as on
 [`trading_account_events`](trading_account_events.md#reading-the-log).
 
@@ -155,10 +158,8 @@ A consumer reading the log directly treats a resync the same way as on
 
 ## Columns
 
-69 columns: three service columns and 66 data columns, every one `NOT NULL`. On a Delete and on both markers every
-content column carries a type-appropriate zero — `0`, `''`, the epoch — rather than `NULL`, so check `event_type`
-before reading any of them. The data columns are the trade server's client record as the Admin REST API's `Client`
-resource carries it; the descriptions combine the API's and the *Export Setup* guide's. The column set, the types and
+69 columns: three service columns and 66 data columns, every one `NOT NULL`. The data columns are the trade
+server's client record as the Admin REST API's `Client` resource carries it; the descriptions combine the API's and the *Export Setup* guide's. The column set, the types and
 the column order are the schema agreed with the trade server team, and *Schema Should carry the agreed columns and
 types in the agreed order* in `ClientsIntegrationTests` pins them.
 
@@ -290,9 +291,7 @@ its order cannot be read as the ordinal.
 | `person_gender` | `0` Unspecified, `1` Male, `2` Female, `3` Other |
 | `preferred_communication` | `0` Unspecified, `1` Email, `2` Phone, `3` SMS, `4` Messenger |
 
-`client_status` is the one without an Unspecified member, so its `0` — which a Delete and both markers carry — reads
-as Registered. Check `event_type` first. A value this table does not list is stored like any other integer: nothing
-validates the range, so a member added later cannot fail the export.
+A value this table does not list is stored like any other integer: nothing validates the range, so a member added later cannot fail the export.
 
 ### What the members mean
 

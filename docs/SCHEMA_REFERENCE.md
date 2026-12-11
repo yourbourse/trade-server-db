@@ -176,7 +176,6 @@ table's sorting key absorbs the copies.
 | Ids | `BIGINT` | `UInt64` |
 | Amounts, prices, rates | `NUMERIC`, unconstrained — stored exactly as sent | `Decimal128(12)` prices, `Decimal64(8)` volumes |
 | Timestamps | `TIMESTAMP WITH TIME ZONE` | `DateTime64(6, 'UTC')` |
-| Enums | The trade server's ordinal — `SMALLINT` or `INTEGER` — never the name | — |
 | Text | `VARCHAR(n)`; `TEXT` for the cursor's table name and the journal | `LowCardinality(String)` |
 
 A column is `NOT NULL` unless its page says otherwise, and the exporter writes a type-appropriate zero (`''`, `0`,
@@ -191,14 +190,6 @@ one place an amount is not `NUMERIC` — see [client_events](PSQL/client_events.
 > **Warning:** **`NaN` is not `NULL`.** In [`trades`](PSQL/trades.md#nan-not-null) a `NUMERIC` field that does not
 > apply to a record may hold the numeric value `NaN`. `IS NULL` never finds it, `= 'NaN'` does, and a single one
 > turns `sum()`, `avg()` or `max()` over the column into `NaN`. The snapshot tables write `NULL` instead.
-
-**From the Admin API to a column.** The API's timestamps are microseconds since the Unix epoch; the export writes them
-as `TIMESTAMP WITH TIME ZONE`. Each `VARCHAR` holds at least the API's maximum length — usually one more, a field
-capped at 63 characters being `VARCHAR(64)`. The API's enumerations are **names**, while the columns store the trade
-server's **ordinal**, and the API's declaration order is no guide to the ordinal: its client enums omit the
-`Unspecified` member the export numbers `0`, and its transfer types are declared in a different order from
-`trade_type`. A page gives an enum's numbers only where the *Export Setup* guide confirms them; elsewhere it lists the
-members by name.
 
 ### Names
 

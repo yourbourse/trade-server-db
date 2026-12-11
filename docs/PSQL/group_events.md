@@ -99,6 +99,9 @@ CREATE INDEX idx_markers_group_events
 | `3` | Resync finished | Zeros | `0` | `0` |
 | anything else | Unknown to this schema — stored, not projected | — | — | — |
 
+On a deletion only `id`, `time_inserted`, `sender_id`, `event_type` and `group_id` are valid; on a resync marker only `id`,
+`time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
+
 The values are assumed to match the trading account and client logs, where the *Export Setup* guide names them
 Upsert, Delete, SnapshotStart and SnapshotEnd; for groups the trade server team has yet to confirm them.
 
@@ -143,12 +146,8 @@ and the descriptions are the API's.
 | `symbol_group_profile_count` | `BIGINT` | How many entries the group's `symbols` list has — see [the lists](#the-two-lists-exported-as-counts) |
 | `commission_profile_count` | `BIGINT` | How many entries the group's `commissionProfiles` list has |
 
-Every column but `email_service_id` is `NOT NULL`, and the exporter writes every one of them on every row — a field
-that does not apply carries a type-appropriate zero (`''`, `0`, `false`). A delete row carries those zeros in every
-content column, `version` included, while `group_id` still names the group; both marker rows carry them in `group_id`
-too — see
-[Event types](#event-types). That is why a delete row cannot be ordered into a group's history by its `version`. Use
-`id`.
+Every column but `email_service_id` is `NOT NULL`. A deletion carries `version` `0` — see
+[Event types](#event-types) — so it cannot be ordered into a group's history by its `version`. Use `id`.
 
 `email_service_id` is nullable because the API's `emailServiceId` is optional. The trade server treats `NULL` and
 `0` alike — no email service, so no emails — and a reader asking whether a group sends reports has to test for both.
@@ -189,32 +188,34 @@ Every other field is the snake case of its API name — `freeMarginMode` is `fre
 
 ## Values
 
-Five columns hold the trade server's enum **ordinal**; the Admin API sends the member's name. The members and their
-meanings below are the API's. Their numbers are left out on purpose: the API's order is no proof of the ordinal — its
-client enums omit the `Unspecified` member the export numbers `0` — so they are to be confirmed against the trade
-server's enums. Nothing validates the range, so a member added later cannot fail the export.
-
 **`free_margin_mode`**
 
-| Member | Free margin |
-|--------|-------------|
-| UseFloatingPL | Both floating profit and floating loss on open positions count |
-| UseFloatingProfit | Only floating profit is added |
-| UseFloatingLoss | Only floating loss is deducted |
+| Value | Meaning |
+|-------|---------|
+| `0` | Use Floating P/L — floating profit and floating loss both count |
+| `1` | Use Floating Profit — only floating profit is added |
+| `2` | Use Floating Loss — only floating loss is deducted |
 
-**`stopout_value_type`** and **`margin_call_value_type`**
+**`margin_call_value_type`**
 
-| Member | `stopout` / `margin_call` is |
-|--------|------------------------------|
-| Percentage | A margin level, in percent — margin level = equity ÷ margin × 100%. The threshold is breached when the margin level drops below it |
-| Money | An amount in the account currency. The threshold is breached when equity drops below it |
+| Value | Meaning |
+|-------|---------|
+| `0` | Percentage — `margin_call` is a margin level in percent; reached when equity ÷ margin × 100 drops below it |
+| `1` | Money — `margin_call` is an amount in account currency; reached when equity drops below it |
+
+**`stopout_value_type`**
+
+| Value | Meaning |
+|-------|---------|
+| `0` | Percentage — `stopout` is a margin level in percent; reached when equity ÷ margin × 100 drops below it |
+| `1` | Money — `stopout` is an amount in account currency; reached when equity drops below it |
 
 **`open_position_type`**
 
-| Member | |
-|--------|---|
-| Netting | All open positions are netted off automatically |
-| Hedged | Positions in opposite directions may be held at once |
+| Value | Meaning |
+|-------|---------|
+| `0` | Netting — one position per symbol per account; trades add to it or reduce it |
+| `1` | Hedged — several positions per symbol, in either direction |
 
 **`exchange_trading_mode`** — how exchange-traded symbols settle; OTC instruments are unaffected. The API makes it
 optional, `Margin` when omitted, and does not enforce it yet: it is stored and returned with no effect on trading.

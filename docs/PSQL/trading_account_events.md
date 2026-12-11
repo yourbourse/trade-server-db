@@ -82,6 +82,9 @@ CREATE INDEX idx_markers_trading_account_events
 | `3` | SnapshotEnd | The resync is complete | Zeros | `0` |
 | anything else | — | Unknown to this schema | — | — |
 
+On a Delete only `id`, `time_inserted`, `sender_id`, `event_type` and `trading_account_id` are valid; on a SnapshotStart or
+SnapshotEnd only `id`, `time_inserted`, `sender_id` and `event_type`. Every other column holds a zero that means nothing.
+
 An unknown event type is stored like any other row and simply not projected, so a trade server that gains one
 cannot stall the export of a database that has not been migrated to know it.
 
@@ -119,11 +122,8 @@ The data columns are the trade server's trading account as the Admin REST API's 
 less the password; the descriptions combine the API's and the *Export Setup* guide's. The API's timestamps are
 microseconds since the Unix epoch; the export writes them as `TIMESTAMP WITH TIME ZONE`.
 
-**The zero convention.** The exporter writes every column on every row. On a Delete and on both markers every
-content column carries a type-appropriate zero — `0`, `false`, `''`, the epoch — rather than `NULL`, so a reader has
-to check `event_type` to know which columns mean anything. Of the content columns only the two text ones carry a
-column default; the rest rely on the exporter. A delete row carries `version 0`, which is why it cannot be ordered
-into an account's history by its `version`. Use `id`.
+Of the data columns only the two text ones carry a column default; the rest rely on the exporter. A delete row
+carries `version 0`, which is why it cannot be ordered into an account's history by its `version`. Use `id`.
 
 > **Note:** **There is no deduplication key**, unlike every exported table outside the event logs. An event that
 > reaches the database twice lands as a second row rather than being rejected. `trading_accounts` absorbs that — a
