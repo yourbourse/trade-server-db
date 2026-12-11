@@ -50,7 +50,9 @@ SELECT time_inserted,
        account_currency_decimal_places,
        comment,
        agent_commission,
-       notional_value_in_usd
+       notional_value_in_usd,
+       closed_volume,
+       closed_position_id
 FROM ##trades_table##
 WHERE trade_type IN (
     0,  -- kBuy

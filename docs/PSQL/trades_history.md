@@ -76,7 +76,9 @@ SELECT time_inserted,
        account_currency_decimal_places,
        comment,
        agent_commission,
-       notional_value_in_usd
+       notional_value_in_usd,
+       closed_volume,
+       closed_position_id
 FROM trades
 WHERE trade_type IN (
     0,  -- kBuy
@@ -101,7 +103,9 @@ a PostgreSQL storage detail with no meaning to a reader.
   `trade_type` filter on top.
 - Every column of a Buy or Sell is populated, so the `NaN` that non-trading records carry in their trading columns
   does not reach this view — `sum(profit)` here is safe where on the table it is not. See
-  [NaN, not NULL](trades.md#nan-not-null).
+  [NaN, not NULL](trades.md#nan-not-null). The exceptions are `closed_volume` and `closed_position_id`, `NULL` on the
+  rows written before the trade server exported them: `sum(closed_volume)` skips those rows rather than counting
+  them as `0`.
 - The column meanings, `side` included, are on [`trades`](trades.md#columns), and the `trade_type`, `entry_type` and
   `reason` values under its [Values](trades.md#values).
 - A view carries its own privileges. `SELECT` on `trades` does not reach through to it, which is why `ro` is granted

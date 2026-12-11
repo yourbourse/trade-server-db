@@ -272,6 +272,70 @@ public class MigrationIntegrationTests : IClassFixture<ConfigBuilder>, IAsyncLif
         Assert.Equal([CollateralTradeType], ReadInts(collateral));
     }
 
+    [Fact(DisplayName = "Postgres trades Should keep closed volume and closed position id nullable and without a default, and expose them in trades history")]
+    public void Postgres_trades_Should_keep_closed_volume_and_closed_position_id_nullable_and_without_a_default_and_expose_them_in_trades_history()
+    {
+        // arrange
+        var request = CreateRequest(DatabaseProvider.Postgres);
+        var runner = CreateRunner();
+
+        AssertSuccessful(runner.Run(request));
+
+        using var connection = new NpgsqlConnection(request.ConnectionString);
+        connection.Open();
+
+        // act
+        // a trade server that does not know the columns inserts with the column list it always had
+        using (var legacy = connection.CreateCommand())
+        {
+            legacy.CommandText = PostgresTradeInsert(0);
+            legacy.ExecuteNonQuery();
+        }
+
+        // a reversal: a quarter lot closed out of the fill, position 42 closed
+        using (var current = connection.CreateCommand())
+        {
+            current.CommandText =
+                $"INSERT INTO trades ({TradeColumns}, closed_volume, closed_position_id) " +
+                $"VALUES ({TradeValues(1, "now()")}, 0.25, 42)";
+            current.ExecuteNonQuery();
+        }
+
+        // assert
+        // NULL means "not exported": no default may stand in for it, neither 0 nor NaN
+        using var definition = connection.CreateCommand();
+        definition.CommandText = """
+                                 SELECT column_name, data_type, is_nullable, column_default IS NULL
+                                 FROM information_schema.columns
+                                 WHERE table_schema = current_schema() AND table_name = 'trades'
+                                   AND column_name IN ('closed_volume', 'closed_position_id')
+                                 ORDER BY ordinal_position
+                                 """;
+        var columns = new List<string>();
+        using (var reader = definition.ExecuteReader())
+        {
+            while (reader.Read())
+            {
+                columns.Add($"{reader.GetString(0)} {reader.GetString(1)} {reader.GetString(2)} {reader.GetBoolean(3)}");
+            }
+        }
+
+        Assert.Equal(["closed_volume numeric YES True", "closed_position_id bigint YES True"], columns);
+
+        using var history = connection.CreateCommand();
+        history.CommandText = "SELECT closed_volume, closed_position_id FROM trades_history ORDER BY trade_type";
+        using (var reader = history.ExecuteReader())
+        {
+            Assert.True(reader.Read());
+            Assert.True(reader.IsDBNull(0), "the legacy insert should leave closed_volume NULL");
+            Assert.True(reader.IsDBNull(1), "the legacy insert should leave closed_position_id NULL");
+            Assert.True(reader.Read());
+            Assert.Equal(0.25m, reader.GetDecimal(0));
+            Assert.Equal(42L, reader.GetInt64(1));
+            Assert.False(reader.Read());
+        }
+    }
+
     [Fact(DisplayName = "Postgres migration Should honour the table names passed as variables")]
     public void Postgres_migration_Should_honour_the_table_names_passed_as_variables()
     {
